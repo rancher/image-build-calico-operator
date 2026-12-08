@@ -1,4 +1,4 @@
-ARG GO_IMAGE=rancher/hardened-build-base:v1.27.4b2
+ARG GO_IMAGE=rancher/hardened-build-base:v1.27.5b1
 ARG BCI_IMAGE=registry.suse.com/bci/bci-nano:16.0
 
 # Image that provides cross compilation tooling.
@@ -28,21 +28,36 @@ RUN go mod download
 # Fetch the archives embedded by upstream. Read their versions from the checked-out
 # Makefile so changing TAG also changes the required build inputs.
 RUN set -eu; \
-    istio_version="$(sed -nE 's/^ISTIO_VERSION[[:space:]]*\?=[[:space:]]*([^[:space:]#]+).*/\1/p' Makefile | head -n1)"; \
-    gateway_version="$(sed -nE 's/^ENVOY_GATEWAY_VERSION[[:space:]]*\?=[[:space:]]*([^[:space:]#]+).*/\1/p' Makefile | head -n1)"; \
-    helm_version="$(sed -nE 's/^HELM3_VERSION[[:space:]]*=[[:space:]]*([^[:space:]#]+).*/\1/p' Makefile | head -n1)"; \
-    test -n "$istio_version" && test -n "$gateway_version" && test -n "$helm_version"; \
+    ISTIO_VERSION="$(sed -nE 's/^ISTIO_VERSION[[:space:]]*\?=[[:space:]]*([^[:space:]#]+).*/\1/p' Makefile | head -n1)"; \
+    HELM3_VERSION="$(sed -nE 's/^HELM3_VERSION[[:space:]]*=[[:space:]]*([^[:space:]#]+).*/\1/p' Makefile | head -n1)"; \
+    ENVOY_GATEWAY_VERSION="$(sed -nE 's/^ENVOY_GATEWAY_VERSION[[:space:]]*\?=[[:space:]]*([^[:space:]#]+).*/\1/p' Makefile | head -n1)"; \
+    printf 'ISTIO_VERSION=%s\nHELM3_VERSION=%s\nENVOY_GATEWAY_VERSION=%s\n' \
+        "$ISTIO_VERSION" "$HELM3_VERSION" "$ENVOY_GATEWAY_VERSION"; \
+    printf '%s\n' "$ISTIO_VERSION" > /tmp/istio-version; \
+    printf '%s\n' "$HELM3_VERSION" > /tmp/helm-version; \
+    printf '%s\n' "$ENVOY_GATEWAY_VERSION" > /tmp/gateway-version
+
+RUN set -eu; \
+    ISTIO_VERSION="$(cat /tmp/istio-version)"; \
     for chart in base istiod cni ztunnel; do \
+        echo "Downloading Istio chart $chart-$ISTIO_VERSION"; \
         curl -fsSL -o "pkg/render/istio/$chart.tgz" \
-            "https://istio-release.storage.googleapis.com/charts/$chart-$istio_version.tgz"; \
-    done; \
-    curl -fsSL "https://get.helm.sh/helm-$helm_version-linux-$BUILDARCH.tar.gz" | \
-        tar -xzOf - "linux-$BUILDARCH/helm" > /usr/local/bin/helm; \
+            "https://blob.istio.io/istio-release/charts/$chart-$ISTIO_VERSION.tgz"; \
+    done
+
+RUN set -eu; \
+    HELM3_VERSION="$(cat /tmp/helm-version)"; \
+    curl -fsSL -o /tmp/helm.tar.gz "https://get.helm.sh/helm-$HELM3_VERSION-linux-$BUILDARCH.tar.gz"; \
+    tar -xzOf /tmp/helm.tar.gz "linux-$BUILDARCH/helm" > /usr/local/bin/helm; \
     chmod +x /usr/local/bin/helm; \
+    rm /tmp/helm.tar.gz
+
+RUN set -eu; \
+    ENVOY_GATEWAY_VERSION="$(cat /tmp/gateway-version)"; \
     helm pull oci://docker.io/envoyproxy/gateway-helm \
-        --version "$gateway_version" \
+        --version "$ENVOY_GATEWAY_VERSION" \
         --destination pkg/render/gatewayapi; \
-    mv "pkg/render/gatewayapi/gateway-helm-$gateway_version.tgz" \
+    mv "pkg/render/gatewayapi/gateway-helm-$ENVOY_GATEWAY_VERSION.tgz" \
         pkg/render/gatewayapi/gateway-helm.tgz
 
 COPY scripts/export-operator-patch.sh /usr/local/bin/export-operator-patch
