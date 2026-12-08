@@ -42,7 +42,7 @@ RUN set -eu; \
     for chart in base istiod cni ztunnel; do \
         echo "Downloading Istio chart $chart-$ISTIO_VERSION"; \
         curl -fsSL -o "pkg/render/istio/$chart.tgz" \
-            "https://istio-release.storage.googleapis.com/charts/$chart-$ISTIO_VERSION.tgz"; \
+            "https://blob.istio.io/istio-release/charts/$chart-$ISTIO_VERSION.tgz"; \
     done
 
 RUN set -eu; \
